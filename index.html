@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14532d">
+  <title>드림태권도 QR 스캔</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;padding:20px;font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;background:#f4f7f4;color:#17231a}
+    main{max-width:520px;margin:0 auto;background:#fff;padding:22px;border-radius:18px;box-shadow:0 5px 24px #00000012}
+    h1{font-size:23px;margin:0 0 8px}
+    p{line-height:1.55;color:#526157}
+    button{width:100%;border:0;border-radius:12px;padding:14px 16px;font-size:16px;font-weight:700;margin-top:10px;background:#166534;color:white}
+    button.secondary{background:#e8efe9;color:#173b24}
+    button:disabled{opacity:.45}
+    select{width:100%;padding:12px;border:1px solid #ccd7ce;border-radius:10px;font-size:16px;margin-top:8px;background:white}
+    #reader{width:100%;margin-top:16px;overflow:hidden;border-radius:12px}
+    .result{margin-top:18px;padding:16px;border-radius:12px;background:#edf7ef;display:none}
+    #code{font-size:22px;font-weight:800;word-break:break-all;color:#14532d}
+    .hint{font-size:13px}
+    .status{font-size:14px;margin-top:12px;min-height:22px}
+  </style>
+</head>
+<body>
+<main>
+  <h1>🥋 드림태권도 QR 스캔</h1>
+  <p>학생 QR 코드를 카메라에 비춰주세요. 인식된 학생 코드가 아래에 표시됩니다.</p>
+
+  <label for="camera">카메라 선택</label>
+  <select id="camera">
+    <option value="">카메라 확인 중...</option>
+  </select>
+  <button id="start">카메라 시작</button>
+  <button id="stop" class="secondary" disabled>카메라 중지</button>
+
+  <div id="reader"></div>
+  <div class="status" id="status" role="status">카메라를 불러오는 중입니다.</div>
+
+  <section class="result" id="result">
+    <p><strong>인식된 학생 QR 코드</strong></p>
+    <div id="code"></div>
+    <button id="copy">학생 코드 복사</button>
+    <button id="open" class="secondary">포인트 관리 사이트 열기</button>
+    <p class="hint">포인트 관리 사이트의 학생 검색창에 복사한 코드를 붙여넣어 학생을 선택해주세요.</p>
+  </section>
+</main>
+<script>
+  const cameraSelect = document.getElementById('camera');
+  const statusEl = document.getElementById('status');
+  const startBtn = document.getElementById('start');
+  const stopBtn = document.getElementById('stop');
+  const resultBox = document.getElementById('result');
+  const codeEl = document.getElementById('code');
+  const pointUrl = 'https://script.google.com/macros/s/AKfycbzZ56qSEvRA5RMA2O2T5xysvcL34RRfPQGplxU9l6royuG773g1t4HgGKsPp3Q1CEdh/exec';
+  let scanner = null;
+  let scanned = '';
+
+  async function loadCameras(){
+    if(!window.Html5Qrcode){
+      statusEl.textContent = 'QR 스캔 기능을 불러오지 못했습니다. 인터넷 연결을 확인해주세요.';
+      cameraSelect.innerHTML = '<option value="">카메라 기능을 불러오지 못함</option>';
+      return;
+    }
+    try{
+      const cameras = await Html5Qrcode.getCameras();
+      cameraSelect.innerHTML = '';
+      if(!cameras.length){
+        cameraSelect.innerHTML = '<option value="">사용 가능한 카메라 없음</option>';
+        statusEl.textContent = '카메라를 찾지 못했습니다. 브라우저 사이트 권한을 확인해주세요.';
+        return;
+      }
+      cameras.forEach((cam,i)=>{
+        const option=document.createElement('option');
+        option.value=cam.id;
+        option.textContent=cam.label || `카메라 ${i+1}`;
+        cameraSelect.appendChild(option);
+      });
+      const rear=cameras.find(c=>/back|rear|environment|후면/i.test(c.label));
+      if(rear) cameraSelect.value=rear.id;
+      statusEl.textContent = '카메라를 선택하거나, 목록이 비어 있으면 카메라 시작을 눌러주세요.';
+    }catch(err){
+      cameraSelect.innerHTML = '<option value="">카메라 접근 불가</option>';
+      statusEl.textContent = '카메라 목록 오류: ' + (err.message || err);
+    }
+  }
+
+  async function startScan(){
+    const cameraId=cameraSelect.value;
+    try{
+      if(scanner){try{await scanner.stop();}catch(e){} scanner.clear();}
+      scanner=new Html5Qrcode('reader');
+      await scanner.start(cameraId || {facingMode:'environment'},{fps:10,qrbox:{width:230,height:230}},
+        async decodedText=>{
+          if(scanned) return;
+          scanned=decodedText.trim();
+          codeEl.textContent=scanned;
+          resultBox.style.display='block';
+          statusEl.textContent='QR 코드 인식 완료!';
+          startBtn.disabled=true;
+          stopBtn.disabled=false;
+          try{await scanner.stop();stopBtn.disabled=true;}catch(e){}
+        },
+        ()=>{});
+      startBtn.disabled=true;
+      stopBtn.disabled=false;
+      statusEl.textContent='QR 코드를 카메라 화면 안에 맞춰주세요.';
+    }catch(err){
+      statusEl.textContent='카메라 실행 오류: '+(err.message || err);
+    }
+  }
+
+  async function stopScan(){
+    if(scanner){
+      try{await scanner.stop();}catch(e){}
+      try{scanner.clear();}catch(e){}
+      scanner=null;
+    }
+    startBtn.disabled=false;
+    stopBtn.disabled=true;
+    statusEl.textContent='카메라가 중지되었습니다.';
+  }
+
+  startBtn.addEventListener('click',startScan);
+  stopBtn.addEventListener('click',stopScan);
+  document.getElementById('copy').addEventListener('click',async()=>{
+    if(!scanned)return;
+    try{
+      await navigator.clipboard.writeText(scanned);
+      statusEl.textContent='학생 코드가 복사되었습니다. 포인트 사이트 검색창에 붙여넣어주세요.';
+    }catch(e){
+      statusEl.textContent='자동 복사가 안 됩니다. 표시된 코드를 길게 눌러 복사해주세요.';
+    }
+  });
+  document.getElementById('open').addEventListener('click',()=>window.open(pointUrl,'_blank'));
+  loadCameras();
+</script>
+</body>
+</html>
